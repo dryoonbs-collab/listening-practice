@@ -1,0 +1,4 @@
+-- 참고용: Supabase 프로젝트 listening-practice 에 적용된 스키마 (관리자 계정 생성 SQL은 넣지 않음)
+-- 관리자 추가 방법: Supabase 대시보드 > Authentication 에서 사용자를 만든 뒤
+--   insert into public.admins (user_id) values ('<그 사용자 id>');
+-- (마이그레이션 init_listening_practice 내용은 Supabase 대시보드 > Database > Migrations 에서 볼 수 있음)
