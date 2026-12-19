@@ -16,6 +16,18 @@
   let showEn = false, showKo = false;
   let memoryStore = {};    // 미리보기 모드에서는 저장하지 않음
 
+  // 녹음: 폰 안(메모리)에만 두고 서버로 보내지 않는다. 새로고침하면 사라진다.
+  const canRecord = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  const myVoice = {};      // position -> { url }
+  let recorder = null, recStream = null, recTimer = null, recStartAt = 0;
+  let ownAudio = null, ownPlaying = false;
+  const MAX_REC_SEC = 30;
+  const SELF = {
+    good: { label: '다 따라 했어요', short: '다 따라 함', icon: '😀', mark: '✓' },
+    some: { label: '일부 놓쳤어요', short: '일부 놓침', icon: '🙂', mark: '△' },
+    hard: { label: '거의 못 했어요', short: '거의 못 함', icon: '😥', mark: '✗' },
+  };
+
   function loadRec(s) {
     if (preview) return memoryStore[s] || null;
     try { return JSON.parse(localStorage.getItem(KEY(s)) || 'null'); } catch (e) { return null; }
@@ -74,6 +86,77 @@
     }).join('')}</div>`;
   }
 
+  function selfOf(s) { return rec.self ? rec.self[s.position] : null; }
+
+  function recBoxHtml(s) {
+    if (!canRecord) {
+      return `<p class="small muted rec-note">🎙 이 브라우저에서는 녹음이 안 돼요. 내 목소리를 녹음해 비교하려면 링크를 사파리나 크롬으로 열어 주세요. (녹음 없이도 연습은 그대로 할 수 있어요)</p>`;
+    }
+    if (recorder) {
+      const sec = Math.floor((Date.now() - recStartAt) / 1000);
+      return `<div class="rec-box">
+        <button class="btn big rec-on" id="recStop"><span class="rec-dot"></span> 녹음 중 · 끝내기 <span id="recSec">${sec}</span>초</button>
+        <p class="small muted" style="margin:6px 0 0">들은 문장을 끝까지 따라 말하고 끝내기를 누르세요. (최대 ${MAX_REC_SEC}초)</p>
+      </div>`;
+    }
+    const has = !!myVoice[s.position];
+    return `<div class="rec-box">
+      <div class="rec-title">🎙 내 목소리와 비교하기 <span class="muted">(선택)</span></div>
+      <div class="grid2">
+        <button class="btn" id="recStart">${has ? '🎙 다시 녹음' : '🎙 녹음하며 따라 말하기'}</button>
+        <button class="btn" id="playOwn" ${has ? '' : 'disabled'}>${ownPlaying ? '⏸ 멈춤' : '▶ 내 목소리'}</button>
+      </div>
+      <p class="small muted" style="margin:6px 0 0">녹음은 이 폰 안에만 잠깐 남고 어디에도 보내지 않아요. 새로고침하면 지워져요.</p>
+    </div>`;
+  }
+
+  function stopOwn() {
+    if (ownAudio) { ownAudio.pause(); ownAudio = null; }
+    ownPlaying = false;
+  }
+
+  async function startRecording() {
+    player.stop(); stopOwn();
+    const pos = cur().position;
+    try {
+      recStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (e) {
+      toast('마이크를 쓸 수 없어요. 마이크 권한을 허용하거나 사파리·크롬으로 열어 주세요.');
+      renderPractice();
+      return;
+    }
+    const types = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+    const type = MediaRecorder.isTypeSupported ? types.find((t) => MediaRecorder.isTypeSupported(t)) : undefined;
+    let mr;
+    try { mr = new MediaRecorder(recStream, type ? { mimeType: type } : undefined); }
+    catch (e) { mr = new MediaRecorder(recStream); }
+    const chunks = [];
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    mr.onstop = () => {
+      clearInterval(recTimer); recTimer = null;
+      if (recStream) { recStream.getTracks().forEach((t) => t.stop()); recStream = null; }
+      const blob = new Blob(chunks, { type: mr.mimeType || type || 'audio/webm' });
+      if (blob.size > 0) {
+        if (myVoice[pos]) URL.revokeObjectURL(myVoice[pos].url);
+        myVoice[pos] = { url: URL.createObjectURL(blob), size: blob.size };
+      }
+      recorder = null;
+      if (set) renderPractice();
+    };
+    recorder = mr;
+    mr.start();
+    recStartAt = Date.now();
+    recTimer = setInterval(() => {
+      const sec = Math.floor((Date.now() - recStartAt) / 1000);
+      const el = document.getElementById('recSec'); if (el) el.textContent = sec;
+      if (sec >= MAX_REC_SEC) stopRecording();
+    }, 250);
+    renderPractice();
+  }
+  function stopRecording() {
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+  }
+
   function renderPractice() {
     const s = cur();
     const total = set.sentences.length;
@@ -114,13 +197,14 @@
         <p class="hint">끊지 말고 처음부터 끝까지 소리 내어. 기억이 안 나면 다시 들어도 괜찮아요.</p>
         <div class="stack">
           <button class="btn big good" id="said">따라 말했어요 ✓</button>
-          <button class="btn" id="replay" ${playing ? 'disabled' : ''}>${playing ? '🔊 듣는 중…' : '🔁 다시 듣기'}</button>
-        </div>`;
+          <button class="btn" id="replay" ${playing || recorder ? 'disabled' : ''}>${playing ? '🔊 듣는 중…' : '🔁 원음 다시 듣기'}</button>
+        </div>
+        ${recBoxHtml(s)}`;
     } else if (phase === 'check') {
       body = `
         <div class="step-label">${idx + 1} / ${total} · 확인</div>
         <p class="prompt">대본으로 확인해 보세요</p>
-        <p class="hint">들리지 않았던 부분이 있으면 다시 듣고 한 번 더 따라 말해 보세요.</p>
+        <p class="hint">들리지 않았던 부분이 있으면 다시 듣고 한 번 더 따라 말해 보세요.${myVoice[s.position] ? ' 녹음했다면 <b>원음 → 내 목소리</b> 순서로 들어 비교해 보세요.' : ''}</p>
         ${showEn ? `<div class="reveal en"><span class="tag">영어 대본</span>${esc(s.script_en)}</div>` : ''}
         ${showKo ? `<div class="reveal ko"><span class="tag">핵심 뜻</span>${esc(s.meaning_ko || '(뜻이 등록되지 않았어요)')}</div>` : ''}
         <div class="grid2" style="margin-bottom:10px">
@@ -128,9 +212,17 @@
           <button class="btn" id="toggleKo" ${s.meaning_ko ? '' : 'disabled'}>${showKo ? '뜻 숨기기' : '💡 뜻 보기'}</button>
         </div>
         <div class="stack">
-          <button class="btn" id="replay" ${playing ? 'disabled' : ''}>${playing ? '🔊 듣는 중…' : '🔁 다시 듣기'}</button>
-          <button class="btn big primary" id="next">${isLast ? '완료하기' : '다음 문장 →'}</button>
-        </div>`;
+          <button class="btn" id="replay" ${playing || recorder ? 'disabled' : ''}>${playing ? '🔊 듣는 중…' : '🔁 원음 다시 듣기'}</button>
+        </div>
+        ${recBoxHtml(s)}
+        <div class="self-box">
+          <p class="self-q">이 문장, 스스로 평가해 보세요</p>
+          <div class="self-grid">
+            ${Object.entries(SELF).map(([k, v]) => `<button class="self-btn ${selfOf(s) === k ? 'on' : ''}" data-self="${k}"><span class="ico">${v.icon}</span>${v.label}</button>`).join('')}
+          </div>
+        </div>
+        <button class="btn big primary" id="next" ${selfOf(s) ? '' : 'disabled'}>${isLast ? '완료하기' : '다음 문장 →'}</button>
+        ${selfOf(s) ? '' : '<p class="small muted" style="text-align:center;margin:8px 0 0">스스로 평가를 고르면 넘어갈 수 있어요.</p>'}`;
     }
 
     app.innerHTML = `
@@ -158,7 +250,7 @@
   }
 
   function goTo(i) {
-    player.stop();
+    player.stop(); stopRecording(); stopOwn();
     idx = Math.max(0, Math.min(set.sentences.length - 1, i));
     phase = 'listen'; showEn = false; showKo = false;
     rec.current = idx; saveRec();
@@ -175,7 +267,23 @@
       phase = cur().is_meaning_check ? 'meaning-ask' : 'shadow';
       renderPractice();
     });
-    on('replay', async () => { await playCurrent(); renderPractice(); });
+    on('replay', async () => { stopOwn(); await playCurrent(); renderPractice(); });
+    on('recStart', () => { startRecording(); });
+    on('recStop', () => { stopRecording(); });
+    on('playOwn', () => {
+      const v = myVoice[cur().position]; if (!v) return;
+      if (ownPlaying) { stopOwn(); renderPractice(); return; }
+      player.stop();
+      ownAudio = new Audio(v.url);
+      ownAudio.onended = () => { ownPlaying = false; ownAudio = null; renderPractice(); };
+      ownAudio.play().then(() => { ownPlaying = true; renderPractice(); }).catch(() => { toast('녹음을 재생하지 못했어요'); });
+    });
+    app.querySelectorAll('[data-self]').forEach((b) => b.addEventListener('click', () => {
+      rec.self = rec.self || {};
+      rec.self[cur().position] = b.dataset.self;
+      saveRec();
+      renderPractice();
+    }));
     on('revealMeaning', () => {
       player.stop();
       phase = 'meaning-shown';
@@ -184,7 +292,7 @@
     });
     on('toShadow', () => { phase = 'shadow'; renderPractice(); });
     on('said', () => {
-      player.stop();
+      player.stop(); stopRecording(); stopOwn();
       const pos = cur().position;
       if (!rec.done.includes(pos)) rec.done.push(pos);
       saveRec();
@@ -195,11 +303,18 @@
     on('toggleKo', () => { showKo = !showKo; renderPractice(); });
     on('next', () => {
       if (idx < set.sentences.length - 1) { goTo(idx + 1); return; }
-      player.stop();
+      player.stop(); stopRecording(); stopOwn();
       rec.completedAt = rec.completedAt || new Date().toISOString();
       rec.current = 0; saveRec();
       renderDone();
     });
+  }
+
+  function selfSummary() {
+    const c = { good: 0, some: 0, hard: 0 };
+    set.sentences.forEach((s) => { const k = selfOf(s); if (k) c[k]++; });
+    if (!c.good && !c.some && !c.hard) return '-';
+    return Object.keys(SELF).filter((k) => c[k]).map((k) => `${SELF[k].short} ${c[k]}`).join(' · ');
   }
 
   // ---------- 화면: 완료 ----------
@@ -220,6 +335,10 @@
           <div class="stat"><span>세트 날짜</span><b>${esc(fmtDate(set.set_date))}</b></div>
           <div class="stat"><span>완료한 문장</span><b class="${n >= total ? 'ok' : ''}">${n} / ${total}</b></div>
           <div class="stat"><span>뜻 확인</span><b class="${rec.meaningChecked ? 'ok' : 'no'}">${hasCheck ? (rec.meaningChecked ? '했어요 ✓' : '아직 안 했어요') : '-'}</b></div>
+          <div class="stat stat-col">
+            <div class="stat-row"><span>스스로 평가</span><b>${selfSummary()}</b></div>
+            <div class="chips">${set.sentences.map((s) => { const k = selfOf(s); return `<span class="chip ${k || 'none'}">${s.position}번 ${k ? SELF[k].mark : '–'}</span>`; }).join('')}</div>
+          </div>
           <div class="stat"><span>완료 시각</span><b>${esc(whenTxt)}</b></div>
         </div>
         <button class="btn big" id="again">처음부터 다시 연습하기</button>
@@ -251,7 +370,8 @@
       player.preload(u.signedUrl);
     }
 
-    rec = loadRec(slug) || { done: [], meaningChecked: false, current: 0, completedAt: null };
+    rec = loadRec(slug) || { done: [], meaningChecked: false, current: 0, completedAt: null, self: {} };
+    rec.self = rec.self || {};
     rec.set_date = set.set_date; rec.title = set.title; rec.total = set.sentences.length;
     rec.done = rec.done.filter((p) => set.sentences.some((s) => s.position === p));
     saveRec();

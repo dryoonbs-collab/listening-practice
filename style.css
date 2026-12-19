@@ -118,3 +118,27 @@ canvas.wave { display: block; width: 100%; height: 110px; cursor: crosshair; }
   padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; transition: .2s; pointer-events: none; z-index: 50; }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 @media (max-width: 640px) { .grid3 { grid-template-columns: 1fr 1fr; } .grid3 > :first-child { grid-column: 1 / -1; } }
+
+/* 녹음 비교 · 스스로 평가 */
+.rec-box { margin-top: 12px; padding: 12px; border-radius: 14px; background: #f6f7f9; }
+.rec-title { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+.rec-note { margin: 12px 0 0; }
+.btn.rec-on { background: #c2312b; border-color: #c2312b; color: #fff; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: recblink 1s infinite; }
+@keyframes recblink { 50% { opacity: .25; } }
+.self-box { margin: 16px 0 12px; }
+.self-q { font-weight: 700; margin: 0 0 8px; }
+.self-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.self-btn { border: 2px solid var(--line); background: #fff; border-radius: 14px; padding: 10px 4px; font-size: 13px; font-weight: 700;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 72px; color: var(--ink); }
+.self-btn .ico { font-size: 24px; line-height: 1; }
+.self-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.stat-col { flex-direction: column; align-items: stretch; gap: 10px; }
+.stat-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #eef0f3; color: var(--muted); }
+.chip.good { background: var(--good-soft); color: var(--good); }
+.chip.some { background: var(--warn-soft); color: var(--warn); }
+.chip.hard { background: #fdeceb; color: var(--bad); }
+.stat-row > span { white-space: nowrap; }
+.stat-row > b { text-align: right; }
