@@ -111,6 +111,9 @@
               <div class="small muted">${esc(s.title || '제목 없음')} · ${s.sentences?.[0]?.count ?? 0}문장</div>
             </div>
             <div class="row">
+              ${s.is_published
+                ? `<button class="btn sm" data-pubset="${s.id}" data-to="0">비공개로</button>`
+                : `<button class="btn sm good" data-pubset="${s.id}" data-to="1">공개하기</button>`}
               <button class="btn sm" data-edit="${s.id}">편집</button>
               <button class="btn sm" data-preview="${esc(s.slug)}">미리보기</button>
               <button class="btn sm" data-copy="${esc(s.slug)}" data-pub="${s.is_published ? 1 : 0}">링크 복사</button>
@@ -121,6 +124,15 @@
     p.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openEditor(b.dataset.edit)));
     p.querySelectorAll('[data-preview]').forEach((b) => b.addEventListener('click', () => openPreview(b.dataset.preview)));
     p.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyLink(b.dataset.copy, b.dataset.pub === '1')));
+    p.querySelectorAll('[data-pubset]').forEach((b) => b.addEventListener('click', async () => {
+      const toPub = b.dataset.to === '1';
+      if (!toPub && !confirm('비공개로 돌리면 학생 링크가 열리지 않아요. 계속할까요?')) return;
+      b.disabled = true;
+      const { error } = await sb.rpc('admin_set_published', { p_id: b.dataset.pubset, p_pub: toPub });
+      if (error) { b.disabled = false; toast(error.message); return; }
+      await loadSets(); renderSets();
+      toast(toPub ? '공개했어요 · “링크 복사”로 학생에게 보내세요' : '비공개로 돌렸어요');
+    }));
   }
   function openPreview(slug) { window.open(studentLink(slug) + '&preview=1', '_blank'); }
   async function copyLink(slug, published) {
@@ -264,9 +276,9 @@
         <div class="grid3">
           <label class="f">제목 (선택)<input type="text" id="edTitle" value="${esc(ed.title)}" placeholder="예: 2024 고1 3월 1~5번"></label>
           <label class="f">세트 날짜<input type="date" id="edDate" value="${esc(ed.set_date)}"></label>
-          <label class="f">공개 상태
-            <select id="edPub"><option value="0" ${ed.is_published ? '' : 'selected'}>비공개 (준비 중)</option><option value="1" ${ed.is_published ? 'selected' : ''}>공개 (학생 링크로 열림)</option></select>
-          </label>
+          <div class="f">공개 상태
+            <div class="pub-state ${ed.is_published ? 'on' : ''}">${ed.is_published ? '● 공개 중 · 학생 링크로 열려요' : '○ 비공개 · 학생은 아직 못 열어요'}</div>
+          </div>
         </div>
       </div>
 
@@ -281,6 +293,7 @@
             <button class="btn sm primary" id="wvPlay">▶ 재생 위치부터 재생</button>
             <button class="btn sm" id="wvSetStart">재생 위치 → 시작</button>
             <button class="btn sm" id="wvSetEnd">재생 위치 → 끝</button>
+            <button class="btn sm good" id="wvFind">🔍 문장 후보 찾기</button>
             <span class="grow"></span>
             <button class="btn sm" id="wvFit">선택 문장 확대</button>
             <button class="btn sm" id="wvAll">전체 보기</button>
@@ -289,7 +302,7 @@
             <button class="btn sm" id="wvIn">＋</button>
             <button class="btn sm" id="wvOut">－</button>
           </div>
-          <p class="small muted" style="margin:6px 0 0">파형을 <b>드래그</b>하면 편집 중인 문장의 시작·끝이 정해지고, <b>클릭</b>하면 재생 위치가 옮겨져요.</p>
+          <p class="small muted" style="margin:6px 0 0" id="wvHelp">파형을 <b>드래그</b>하면 편집 중인 문장의 시작·끝이 정해지고, <b>클릭</b>하면 재생 위치가 옮겨져요. <b>🔍 문장 후보 찾기</b>를 누르면 말소리 덩어리를 자동으로 표시해요.</p>
         </div>
       </div>
 
@@ -302,8 +315,14 @@
 
       <div class="card">
         <div class="err" id="edErr"></div>
-        <div class="row">
+        <div class="row" style="margin-bottom:10px">
           <button class="btn primary" id="edSave">저장</button>
+          ${ed.is_published
+            ? '<button class="btn" id="edUnpub">비공개로 돌리기</button>'
+            : '<button class="btn good" id="edPub">저장하고 공개하기</button>'}
+          <span class="small muted">${ed.is_published ? '공개 중이에요. 고친 뒤 “저장”하면 학생 화면에 바로 반영돼요.' : '학생에게 보내려면 “저장하고 공개하기”를 누르세요.'}</span>
+        </div>
+        <div class="row">
           <button class="btn" id="edPreview" ${ed.slug ? '' : 'disabled'}>학생 화면 미리보기</button>
           <button class="btn" id="edCopy" ${ed.slug ? '' : 'disabled'}>학생용 링크 복사</button>
           <span class="grow"></span>
@@ -362,7 +381,11 @@
     $('edBack').addEventListener('click', async () => { await loadSets(); showTab('sets'); });
     $('edTitle').addEventListener('input', (e) => { ed.title = e.target.value; });
     $('edDate').addEventListener('input', (e) => { ed.set_date = e.target.value; });
-    $('edPub').addEventListener('change', (e) => { ed.is_published = e.target.value === '1'; });
+    if ($('edPub')) $('edPub').addEventListener('click', () => { ed.is_published = true; saveSet(true); });
+    if ($('edUnpub')) $('edUnpub').addEventListener('click', () => {
+      if (!confirm('비공개로 돌리면 학생 링크가 열리지 않아요. 계속할까요?')) return;
+      ed.is_published = false; saveSet();
+    });
     $('addSent').addEventListener('click', () => { if (ed.sentences.length < 5) { ed.sentences.push(blankSentence()); active = ed.sentences.length - 1; renderEditor(); } });
     $('edSave').addEventListener('click', saveSet);
     $('edPreview').addEventListener('click', () => ed.slug && openPreview(ed.slug));
@@ -430,19 +453,19 @@
     }
     return '';
   }
-  async function saveSet() {
+  async function saveSet(publishing) {
     const msg = validate();
     $('edErr').textContent = msg;
-    if (msg) return;
+    if (msg) { if (publishing === true) ed.is_published = false; return; }
     $('edSave').disabled = true;
     const payload = { id: ed.id, set_date: ed.set_date, title: ed.title.trim(), is_published: ed.is_published,
       sentences: ed.sentences.map((s) => ({ ...s, script_en: s.script_en.trim(), meaning_ko: s.meaning_ko.trim() })) };
     const { data, error } = await sb.rpc('admin_save_set', { p: payload });
     $('edSave').disabled = false;
-    if (error) { $('edErr').textContent = '저장하지 못했어요: ' + error.message; return; }
+    if (error) { if (publishing === true) ed.is_published = false; $('edErr').textContent = '저장하지 못했어요: ' + error.message; return; }
     ed.id = data.id; ed.slug = data.slug;
     await loadSets();
-    toast(ed.is_published ? '저장했어요 · 학생 링크로 열 수 있어요' : '저장했어요 (비공개)');
+    toast(publishing === true ? '공개했어요 · “학생용 링크 복사”로 보내세요' : (ed.is_published ? '저장했어요 · 학생 화면에 반영됐어요' : '저장했어요 (비공개)'));
     renderEditor();
   }
   async function deleteSet() {
@@ -454,15 +477,49 @@
 
   // ---------------- 파형 편집기 ----------------
   const view = { audioId: null, start: 0, end: 10, pos: 0, el: null, raf: 0, drag: null };
+  const candCache = {}; // audio_id -> [{s, e}]  말소리 덩어리 후보
+  let showCands = false;
+
+  // 무음으로 나뉜 말소리 덩어리 찾기 (브라우저 안에서 계산)
+  function findCandidates(w) {
+    const sm = w.samples, rate = w.rate, hop = Math.round(rate * 0.02);
+    const n = Math.floor(sm.length / hop), db = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let acc = 0; for (let j = i * hop; j < (i + 1) * hop; j++) acc += sm[j] * sm[j];
+      db[i] = 10 * Math.log10(acc / hop + 1e-12);
+    }
+    const sorted = Array.from(db).sort((a, b) => a - b);
+    const peak = sorted[Math.floor(n * 0.98)], floor = sorted[Math.floor(n * 0.10)];
+    const thr = Math.max(peak - 32, floor + 8);
+    const minSil = Math.round(0.30 / 0.02), out = [];
+    let i = 0;
+    while (i < n) {
+      while (i < n && db[i] < thr) i++;
+      if (i >= n) break;
+      const st = i; let last = i, quiet = 0;
+      while (i < n) { if (db[i] >= thr) { last = i; quiet = 0; } else if (++quiet >= minSil) break; i++; }
+      const s0 = st * 0.02, e0 = (last + 1) * 0.02;
+      if (e0 - s0 >= 0.45) out.push({ s: Math.max(0, +(s0 - 0.12).toFixed(2)), e: Math.min(w.duration, +(e0 + 0.15).toFixed(2)) });
+    }
+    return out;
+  }
+  function candAt(t) { return (showCands && candCache[view.audioId] || []).find((c) => t >= c.s && t <= c.e); }
+  function snapT(t) {
+    const cs = showCands && candCache[view.audioId]; if (!cs) return t;
+    let best = t, bd = (view.end - view.start) * 0.015 + 0.05;
+    for (const c of cs) for (const x of [c.s, c.e]) if (Math.abs(x - t) < bd) { bd = Math.abs(x - t); best = x; }
+    return best;
+  }
 
   async function loadWave() {
     const s = ed.sentences[active];
     if (!s) return;
     $('wvActive').textContent = active + 1;
     $('wvTitle').textContent = audioTitle(s.audio_id);
-    if (view.audioId === s.audio_id && waveCache[s.audio_id]) { $('wvDur').textContent = fmtTime(waveCache[s.audio_id].duration); fitActive(); return; }
+    if (view.audioId === s.audio_id && waveCache[s.audio_id]) { $('wvDur').textContent = fmtTime(waveCache[s.audio_id].duration); if (showCands) drawWave(); else fitActive(); return; }
     stopPanel();
     view.audioId = s.audio_id;
+    showCands = false; if ($('wvFind')) $('wvFind').textContent = '🔍 문장 후보 찾기';
     const url = await signedUrl(s.audio_id);
     if (!url) { toast('음원을 불러오지 못했어요'); return; }
     view.el = new Audio(url); view.el.preload = 'auto';
@@ -512,6 +569,14 @@
     g.clearRect(0, 0, W, H);
     const span = view.end - view.start || 1;
     const X = (t) => ((t - view.start) / span) * W;
+    // 말소리 덩어리 후보
+    if (showCands && candCache[view.audioId]) {
+      candCache[view.audioId].forEach((c) => {
+        const x1 = X(c.s), x2 = X(c.e); if (x2 < 0 || x1 > W) return;
+        g.fillStyle = 'rgba(180,83,9,.10)'; g.fillRect(x1, 18, x2 - x1, H - 36);
+        g.strokeStyle = 'rgba(180,83,9,.55)'; g.setLineDash([3, 3]); g.strokeRect(x1 + .5, 18.5, x2 - x1 - 1, H - 37); g.setLineDash([]);
+      });
+    }
     // 문장 구간들
     ed.sentences.forEach((s, i) => {
       if (s.audio_id !== view.audioId) return;
@@ -579,9 +644,14 @@
       const clamp = (t) => Math.max(0, Math.min(dur(), t));
       if (d.moved) {
         const s = ed.sentences[active];
-        s.start_sec = Math.round(clamp(Math.min(d.t0, d.t1)) * 100) / 100;
-        s.end_sec = Math.round(clamp(Math.max(d.t0, d.t1)) * 100) / 100;
+        s.start_sec = Math.round(clamp(snapT(Math.min(d.t0, d.t1))) * 100) / 100;
+        s.end_sec = Math.round(clamp(snapT(Math.max(d.t0, d.t1))) * 100) / 100;
         view.pos = s.start_sec; refreshLen(active);
+      } else if (candAt(tAt(e))) {
+        const c = candAt(tAt(e)); const s = ed.sentences[active];
+        s.start_sec = c.s; s.end_sec = c.e; view.pos = c.s; refreshLen(active);
+        toast(`${active + 1}번 문장에 넣었어요 · “구간 듣기”로 확인해 보세요`);
+        if (active < ed.sentences.length - 1) { const nx = active + 1; drawWave(); setActive(nx); return; }
       } else {
         view.pos = clamp(tAt(e));
         if (view.el && !view.el.paused) view.el.currentTime = view.pos;
@@ -605,6 +675,17 @@
     });
     $('wvSetStart').addEventListener('click', () => { const s = ed.sentences[active]; s.start_sec = Math.round(view.pos * 100) / 100; refreshLen(active); drawWave(); });
     $('wvSetEnd').addEventListener('click', () => { const s = ed.sentences[active]; s.end_sec = Math.round(view.pos * 100) / 100; refreshLen(active); drawWave(); });
+    $('wvFind').addEventListener('click', () => {
+      const w = waveCache[view.audioId];
+      if (!w || !w.samples) { toast('파형을 다 불러온 뒤에 눌러 주세요'); return; }
+      if (!candCache[view.audioId]) candCache[view.audioId] = findCandidates(w);
+      showCands = !showCands;
+      $('wvFind').textContent = showCands ? '후보 숨기기' : '🔍 문장 후보 찾기';
+      $('wvHelp').innerHTML = showCands
+        ? `점선 상자 ${candCache[view.audioId].length}개가 말소리 덩어리예요. <b>상자를 누르면</b> 편집 중인 문장에 바로 들어가고 다음 문장으로 넘어가요. 한 문장이 여러 상자로 나뉘었으면 <b>여러 상자를 드래그</b>해서 묶으세요. 경계에 자동으로 맞춰져요.`
+        : '파형을 <b>드래그</b>하면 편집 중인 문장의 시작·끝이 정해지고, <b>클릭</b>하면 재생 위치가 옮겨져요.';
+      if (showCands) showAll(); else drawWave();
+    });
     $('wvFit').addEventListener('click', fitActive);
     $('wvAll').addEventListener('click', showAll);
     $('wvIn').addEventListener('click', () => zoom(0.5));
@@ -614,7 +695,7 @@
   }
   // renderEditor 후 파형 이벤트 연결
   const _render = renderEditor;
-  renderEditor = function () { _render(); bindWave(); drawWave(); };
+  renderEditor = function () { _render(); bindWave(); if (showCands) { $('wvFind').textContent = '후보 숨기기'; } drawWave(); };
   window.addEventListener('resize', drawWave);
 
   boot();
