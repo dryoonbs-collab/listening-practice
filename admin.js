@@ -33,7 +33,7 @@
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('loginErr').textContent = ''; $('loginBtn').disabled = true;
-    let id = $('loginId').value.trim();
+    let id = $('loginId').value.trim().toLowerCase();
     if (!id.includes('@')) id += ID_DOMAIN;
     const { data, error } = await sb.auth.signInWithPassword({ email: id, password: $('loginPw').value });
     $('loginBtn').disabled = false;
