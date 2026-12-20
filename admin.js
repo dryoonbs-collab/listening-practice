@@ -339,7 +339,7 @@
       <div class="sent ${i === active ? 'active' : ''}" data-i="${i}">
         <div class="sent-head">
           <span class="num">${i + 1}</span>
-          <label class="checkline grow"><input type="radio" name="mc" data-f="is_meaning_check" ${s.is_meaning_check ? 'checked' : ''}> “무슨 뜻이었어?” 뜻 확인 문장</label>
+          <span class="small muted grow">듣고 나면 “무슨 뜻이었어?” → 핵심 뜻 확인 → 따라 말하기</span>
           <button class="btn sm" data-act="up" ${i === 0 ? 'disabled' : ''} title="위로">↑</button>
           <button class="btn sm" data-act="down" ${i === n - 1 ? 'disabled' : ''} title="아래로">↓</button>
           <button class="btn sm danger" data-act="del" title="삭제">✕</button>
@@ -443,13 +443,10 @@
       if (a && a.duration_sec && s.end_sec > Number(a.duration_sec) + 0.05) return `${i + 1}번 문장: 끝 시간이 음원 길이(${fmtTime(a.duration_sec)})를 넘어요.`;
       if (!s.script_en.trim()) return `${i + 1}번 문장의 영어 대본을 적어 주세요.`;
     }
-    const checks = ed.sentences.filter((s) => s.is_meaning_check).length;
-    if (checks > 1) return '뜻 확인 문장은 1개만 지정할 수 있어요.';
     if (ed.is_published) {
       if (ed.sentences.length !== 5) return '공개하려면 문장이 5개여야 해요. (지금은 비공개로 저장할 수 있어요)';
-      if (checks !== 1) return '공개하려면 뜻 확인 문장을 1개 골라 주세요.';
-      const c = ed.sentences.find((s) => s.is_meaning_check);
-      if (!c.meaning_ko.trim()) return '뜻 확인 문장에는 핵심 한국어 뜻이 꼭 필요해요.';
+      const empty = ed.sentences.findIndex((s) => !s.meaning_ko.trim());
+      if (empty >= 0) return `${empty + 1}번 문장에 핵심 한국어 뜻을 적어 주세요. (모든 문장에서 “무슨 뜻이었어?” 뒤에 보여 줘요)`;
     }
     return '';
   }
@@ -459,7 +456,7 @@
     if (msg) { if (publishing === true) ed.is_published = false; return; }
     $('edSave').disabled = true;
     const payload = { id: ed.id, set_date: ed.set_date, title: ed.title.trim(), is_published: ed.is_published,
-      sentences: ed.sentences.map((s) => ({ ...s, script_en: s.script_en.trim(), meaning_ko: s.meaning_ko.trim() })) };
+      sentences: ed.sentences.map((s, i) => ({ ...s, is_meaning_check: i === 0, script_en: s.script_en.trim(), meaning_ko: s.meaning_ko.trim() })) };
     const { data, error } = await sb.rpc('admin_save_set', { p: payload });
     $('edSave').disabled = false;
     if (error) { if (publishing === true) ed.is_published = false; $('edErr').textContent = '저장하지 못했어요: ' + error.message; return; }

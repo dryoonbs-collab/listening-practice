@@ -36,6 +36,7 @@
     if (preview) { memoryStore[slug] = rec; return; }
     try { localStorage.setItem(KEY(slug), JSON.stringify(rec)); } catch (e) { toast('이 브라우저에는 기록을 저장할 수 없어요'); }
   }
+  function meaningCount(r) { return r.meaning ? Object.keys(r.meaning).length : (r.meaningChecked ? 1 : 0); }
   function allRecs() {
     const out = [];
     for (let i = 0; i < localStorage.length; i++) {
@@ -62,7 +63,7 @@
             <div><b>${esc(fmtDate(r.set_date))}</b><div class="small muted">${esc(r.title || '')}</div></div>
             <div class="row">
               <span class="badge ${r.done.length >= r.total ? 'good' : 'blue'}">${r.done.length}/${r.total} 문장</span>
-              ${r.meaningChecked ? '<span class="badge warn">뜻 확인 ✓</span>' : ''}
+              ${meaningCount(r) ? `<span class="badge warn">뜻 확인 ${meaningCount(r)}/${r.total}</span>` : ''}
             </div>
           </a>`).join('') : '<p class="muted" style="margin:0">아직 이 브라우저에 저장된 기록이 없어요.</p>'}
       </div>
@@ -264,7 +265,7 @@
     on('listen', async () => {
       const ok = await playCurrent();
       if (ok === false && !player.playing) { renderPractice(); return; }
-      phase = cur().is_meaning_check ? 'meaning-ask' : 'shadow';
+      phase = 'meaning-ask';
       renderPractice();
     });
     on('replay', async () => { stopOwn(); await playCurrent(); renderPractice(); });
@@ -287,6 +288,7 @@
     on('revealMeaning', () => {
       player.stop();
       phase = 'meaning-shown';
+      rec.meaning = rec.meaning || {}; rec.meaning[cur().position] = true;
       rec.meaningChecked = true; saveRec();
       renderPractice();
     });
@@ -321,7 +323,7 @@
   function renderDone() {
     const total = set.sentences.length;
     const n = rec.done.length;
-    const hasCheck = set.sentences.some((s) => s.is_meaning_check);
+    const mc = set.sentences.filter((s) => rec.meaning && rec.meaning[s.position]).length;
     const when = rec.completedAt ? new Date(rec.completedAt) : null;
     const whenTxt = when ? `${when.getMonth() + 1}/${when.getDate()} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}` : '-';
     app.innerHTML = `
@@ -334,7 +336,7 @@
         <div class="stat-grid">
           <div class="stat"><span>세트 날짜</span><b>${esc(fmtDate(set.set_date))}</b></div>
           <div class="stat"><span>완료한 문장</span><b class="${n >= total ? 'ok' : ''}">${n} / ${total}</b></div>
-          <div class="stat"><span>뜻 확인</span><b class="${rec.meaningChecked ? 'ok' : 'no'}">${hasCheck ? (rec.meaningChecked ? '했어요 ✓' : '아직 안 했어요') : '-'}</b></div>
+          <div class="stat"><span>뜻 확인</span><b class="${mc >= total ? 'ok' : (mc ? '' : 'no')}">${mc} / ${total}</b></div>
           <div class="stat stat-col">
             <div class="stat-row"><span>스스로 평가</span><b>${selfSummary()}</b></div>
             <div class="chips">${set.sentences.map((s) => { const k = selfOf(s); return `<span class="chip ${k || 'none'}">${s.position}번 ${k ? SELF[k].mark : '–'}</span>`; }).join('')}</div>
@@ -370,7 +372,8 @@
       player.preload(u.signedUrl);
     }
 
-    rec = loadRec(slug) || { done: [], meaningChecked: false, current: 0, completedAt: null, self: {} };
+    rec = loadRec(slug) || { done: [], meaningChecked: false, meaning: {}, current: 0, completedAt: null, self: {} };
+    rec.meaning = rec.meaning || {};
     rec.self = rec.self || {};
     rec.set_date = set.set_date; rec.title = set.title; rec.total = set.sentences.length;
     rec.done = rec.done.filter((p) => set.sentences.some((s) => s.position === p));
