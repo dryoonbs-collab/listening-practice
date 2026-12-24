@@ -108,5 +108,7 @@
     return new URL('./?s=' + encodeURIComponent(slug), location.href).href;
   }
 
-  window.LP = { sb, SegmentPlayer, esc, fmtDate, fmtTime, copyText, toast, studentLink };
+  function commonLink() { return new URL('./', location.href).href; }
+
+  window.LP = { sb, SegmentPlayer, esc, fmtDate, fmtTime, copyText, toast, studentLink, commonLink };
 })();

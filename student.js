@@ -3,7 +3,9 @@
   const { sb, SegmentPlayer, esc, fmtDate, toast } = window.LP;
   const app = document.getElementById('app');
   const params = new URLSearchParams(location.search);
-  const slug = (params.get('s') || '').trim();
+  let slug = (params.get('s') || '').trim();
+  const listMode = params.get('list') === '1';
+  let seq = null;          // 공개 세트 순서 목록 [{slug, set_date, title, total}]
   const preview = params.get('preview') === '1';
   const KEY = (s) => 'lp:v1:' + s;
   const player = new SegmentPlayer();
@@ -48,6 +50,49 @@
     return out.sort((a, b) => String(b.set_date).localeCompare(String(a.set_date)));
   }
 
+  // ---------- 순서대로 열기 ----------
+  async function loadSeq() {
+    try {
+      const { data, error } = await sb.rpc('get_published_sets');
+      if (!error && data && Array.isArray(data.sets)) seq = data.sets;
+    } catch (e) { /* 목록을 못 받으면 세트별 링크만 동작 */ }
+  }
+  function nextIncomplete() {
+    if (!seq) return null;
+    return seq.find((x) => { const r = loadRec(x.slug); return !(r && r.completedAt); }) || null;
+  }
+  function seqPos(s) { return seq ? seq.findIndex((x) => x.slug === s) : -1; }
+
+  function renderList() {
+    if (!seq) { renderHome(); return; }
+    const nx = nextIncomplete();
+    const doneCount = seq.filter((x) => { const r = loadRec(x.slug); return r && r.completedAt; }).length;
+    app.innerHTML = `
+      <div class="topbar"><span class="brand">고등 듣기평가 연습</span></div>
+      <div class="card">
+        <h1>${seq.length && !nx ? '🎉 모든 세트를 끝냈어요!' : '연습 목록'}</h1>
+        <p class="sub">세트는 순서대로 열려요. 지금까지 <b>${doneCount} / ${seq.length}</b> 세트 완료.</p>
+        ${nx ? `<a class="btn big primary" style="margin-top:14px;text-decoration:none" href="./">▶ ${seqPos(nx.slug) + 1}번째 세트 ${loadRec(nx.slug) ? '이어서 하기' : '시작하기'}</a>` : ''}
+      </div>
+      <div class="card">
+        ${seq.length ? seq.map((x, i) => {
+          const r = loadRec(x.slug);
+          const isNext = nx && nx.slug === x.slug;
+          const open = (r && r.completedAt) || isNext || r;
+          const badge = r && r.completedAt
+            ? `<span class="badge good">✓ 완료</span>${meaningCount(r) ? `<span class="badge warn">뜻 ${meaningCount(r)}/${x.total}</span>` : ''}`
+            : isNext ? `<span class="badge blue">▶ 지금 할 차례</span>`
+            : r ? `<span class="badge blue">${r.done.length}/${x.total} 진행 중</span>` : `<span class="badge">🔒 잠김</span>`;
+          const inner = `<div><b>${i + 1}. ${esc(x.title || fmtDate(x.set_date))}</b><div class="small muted">${x.total}문장</div></div><div class="row">${badge}</div>`;
+          return open
+            ? `<a class="list-item" style="text-decoration:none;color:inherit" href="?s=${encodeURIComponent(x.slug)}">${inner}</a>`
+            : `<div class="list-item" style="opacity:.55">${inner}</div>`;
+        }).join('') : '<p class="muted" style="margin:0">아직 공개된 세트가 없어요.</p>'}
+      </div>
+      <p class="small muted" style="text-align:center">기록은 이 폰의 이 브라우저에만 저장돼요.<br>끝낸 세트를 누르면 완료 화면을 다시 볼 수 있어요.</p>`;
+  }
+  function navLink() { return preview ? '' : '<a class="small muted" href="./?list=1" style="text-decoration:none">☰ 목록</a>'; }
+
   // ---------- 화면: 링크 없이 열었을 때 (내 기록 목록) ----------
   function renderHome() {
     const recs = allRecs();
@@ -55,7 +100,7 @@
       <div class="topbar"><span class="brand">고등 듣기평가 연습</span></div>
       <div class="card">
         <h1>내 연습 기록</h1>
-        <p class="sub">선생님이 보내 준 링크를 누르면 그날의 5문장이 열려요.</p>
+        <p class="sub">선생님이 보내 준 링크를 누르면 연습할 5문장이 열려요.</p>
       </div>
       <div class="card">
         ${recs.length ? recs.map((r) => `
@@ -229,7 +274,7 @@
     app.innerHTML = `
       <div class="topbar">
         <span class="brand">고등 듣기평가 연습</span>
-        <span class="small muted">${esc(fmtDate(set.set_date))}</span>
+        <span class="row" style="gap:12px"><span class="small muted">${seqPos(slug) >= 0 ? `${seqPos(slug) + 1}번째 세트` : esc(fmtDate(set.set_date))}</span>${navLink()}</span>
       </div>
       ${preview ? `<div class="banner">미리보기 모드 · ${set.is_published ? '공개 중인 세트' : '아직 비공개 세트'} · 기록은 저장되지 않아요</div>` : ''}
       ${dotsHtml()}
@@ -327,13 +372,14 @@
     const when = rec.completedAt ? new Date(rec.completedAt) : null;
     const whenTxt = when ? `${when.getMonth() + 1}/${when.getDate()} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}` : '-';
     app.innerHTML = `
-      <div class="topbar"><span class="brand">고등 듣기평가 연습</span></div>
+      <div class="topbar"><span class="brand">고등 듣기평가 연습</span>${navLink()}</div>
       ${preview ? '<div class="banner">미리보기 모드 · 기록은 저장되지 않아요</div>' : ''}
       <div class="card done-card">
         <div class="done-big">${n >= total ? '🎉' : '📝'}</div>
-        <h1>${n >= total ? '오늘 연습 완료!' : '연습 기록'}</h1>
+        <h1>${n >= total ? '이번 세트 완료!' : '연습 기록'}</h1>
         <p class="sub">수업 때 이 화면을 선생님께 보여 주세요.</p>
         <div class="stat-grid">
+          ${seqPos(slug) >= 0 ? `<div class="stat"><span>세트</span><b>${seqPos(slug) + 1}번째 · ${esc(set.title || '')}</b></div>` : ''}
           <div class="stat"><span>세트 날짜</span><b>${esc(fmtDate(set.set_date))}</b></div>
           <div class="stat"><span>완료한 문장</span><b class="${n >= total ? 'ok' : ''}">${n} / ${total}</b></div>
           <div class="stat"><span>뜻 확인</span><b class="${mc >= total ? 'ok' : (mc ? '' : 'no')}">${mc} / ${total}</b></div>
@@ -343,6 +389,8 @@
           </div>
           <div class="stat"><span>완료 시각</span><b>${esc(whenTxt)}</b></div>
         </div>
+        ${!preview && nextIncomplete() ? `<a class="btn big primary" style="text-decoration:none;margin-bottom:10px" href="./">다음 세트 시작 →</a>` : ''}
+        ${!preview && seq && seq.length && !nextIncomplete() ? '<p class="sub" style="margin-bottom:10px">🎉 공개된 세트를 모두 끝냈어요!</p>' : ''}
         <button class="btn big" id="again">처음부터 다시 연습하기</button>
       </div>
       <p class="small muted" style="text-align:center">기록은 이 폰의 이 브라우저에만 저장돼요.<br>다음에도 같은 방법(카톡 링크)으로 열어 주세요.</p>`;
@@ -351,7 +399,13 @@
 
   // ---------- 시작 ----------
   async function start() {
-    if (!slug) { renderHome(); return; }
+    if (!preview) await loadSeq();
+    if (!slug) {
+      if (listMode || !seq) { renderList(); return; }
+      const nx = nextIncomplete();
+      if (!nx) { renderList(); return; }
+      slug = nx.slug;   // 공통 주소: 아직 안 끝낸 첫 세트를 바로 연다
+    }
     let data, error;
     try { ({ data, error } = await sb.rpc('get_public_set', { p_slug: slug })); }
     catch (e) { error = e; }

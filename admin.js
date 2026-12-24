@@ -1,6 +1,6 @@
 // 관리자 화면: 로그인은 Supabase Auth(서버)에서 검사하고, 데이터 권한은 DB 정책(admins 표)으로 막는다.
 (function () {
-  const { sb, SegmentPlayer, esc, fmtDate, fmtTime, copyText, toast, studentLink } = window.LP;
+  const { sb, SegmentPlayer, esc, fmtDate, fmtTime, copyText, toast, studentLink, commonLink } = window.LP;
   const $ = (id) => document.getElementById(id);
   const ID_DOMAIN = '@listening.test';
   const segPlayer = new SegmentPlayer();
@@ -99,8 +99,12 @@
     p.innerHTML = `
       <div class="card">
         <div class="row" style="justify-content:space-between">
-          <div><h2 style="margin:0">날짜별 세트</h2><p class="sub">공개한 세트만 학생 링크로 열려요.</p></div>
+          <div><h2 style="margin:0">세트</h2><p class="sub">공개한 세트만 학생에게 열려요. 세트 날짜가 빠른 것부터 차례로 열려요.</p></div>
           <button class="btn primary" id="newSet">＋ 새 세트 만들기</button>
+        </div>
+        <div class="link-box" style="margin-top:12px">
+          <span class="grow"><b>학생 공통 주소</b> · 이 주소 하나로 아직 안 끝낸 세트가 차례로 열려요<br><span id="commonUrl">${esc(commonLink())}</span></span>
+          <button class="btn sm primary" id="copyCommon">복사</button>
         </div>
       </div>
       <div class="card">
@@ -121,6 +125,7 @@
           </div>`).join('') : '<p class="muted" style="margin:0">아직 세트가 없어요. 먼저 음원 보관함에 MP3를 올린 뒤 세트를 만들어 주세요.</p>'}
       </div>`;
     $('newSet').addEventListener('click', () => openEditor(null));
+    $('copyCommon').addEventListener('click', async () => toast((await copyText(commonLink())) ? '학생 공통 주소를 복사했어요' : '복사하지 못했어요'));
     p.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openEditor(b.dataset.edit)));
     p.querySelectorAll('[data-preview]').forEach((b) => b.addEventListener('click', () => openPreview(b.dataset.preview)));
     p.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyLink(b.dataset.copy, b.dataset.pub === '1')));
@@ -275,7 +280,7 @@
       <div class="card">
         <div class="grid3">
           <label class="f">제목 (선택)<input type="text" id="edTitle" value="${esc(ed.title)}" placeholder="예: 2024 고1 3월 1~5번"></label>
-          <label class="f">세트 날짜<input type="date" id="edDate" value="${esc(ed.set_date)}"></label>
+          <label class="f">세트 날짜 (이 순서대로 열려요)<input type="date" id="edDate" value="${esc(ed.set_date)}"></label>
           <div class="f">공개 상태
             <div class="pub-state ${ed.is_published ? 'on' : ''}">${ed.is_published ? '● 공개 중 · 학생 링크로 열려요' : '○ 비공개 · 학생은 아직 못 열어요'}</div>
           </div>
